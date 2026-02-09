@@ -1,0 +1,70 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Vacation Tools API",
+    "version": "1.0.0",
+    "description": "APIs for checking weather and finding tourist attractions."
+  },
+  "paths": {
+    "/get_weather": {
+      "get": {
+        "summary": "Get weather forecast for a location",
+        "description": "Returns current weather for a given city.",
+        "operationId": "get_weather",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "description": "City name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weather data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/get_attractions": {
+      "get": {
+        "summary": "Get tourist attractions",
+        "description": "Returns list of top tourist spots for a city.",
+        "operationId": "get_attractions",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "description": "City name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of attractions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

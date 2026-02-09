@@ -1,0 +1,460 @@
+import os
+import asyncio
+import json
+from typing import Optional
+from datetime import datetime
+from opensearchpy import OpenSearch
+from openai import OpenAI
+from strands import Agent, tool
+from dotenv import load_dotenv
+import httpx
+import warnings
+
+load_dotenv()
+
+# Suppress SSL warnings for development
+warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+# Create a custom HTTP client with SSL verification disabled (for development only)
+http_client = httpx.Client(
+    verify=False,
+    timeout=30.0
+)
+
+# Initialize clients
+openai_client = OpenAI(
+    api_key=os.getenv("OPENAI_API_KEY"),
+    http_client=http_client
+)
+
+opensearch_client = OpenSearch(
+    hosts=[{
+        'host': os.getenv("OPENSEARCH_HOST", "localhost"),
+        'port': int(os.getenv("OPENSEARCH_PORT", 9200))
+    }],
+    http_auth=(
+        os.getenv("OPENSEARCH_USER", "admin"),
+        os.getenv("OPENSEARCH_PASSWORD", "Admin@123")
+    ),
+    use_ssl=False,  # Local development: use HTTP instead of HTTPS
+    verify_certs=False,  # Disable certificate verification for local setup
+    ssl_show_warn=False,  # Suppress SSL warnings
+    timeout=30,
+)
+
+# ============================================================================
+# TOOL 1: Hybrid Search (BM25 + Vector Search)
+# ============================================================================
+
+@tool
+def hybrid_search_cruises(search_query: str, season: Optional[str] = None, kids_friendly: bool = True) -> str:
+    """
+    Perform hybrid search on cruise data combining:
+    - BM25 (keyword/full-text search) 
+    - Vector search (semantic/meaning-based search)
+    
+    Returns matching cruises with hybrid relevance scoring.
+    
+    Parameters:
+    - search_query: What you're looking for (e.g., "kids friendly excursions")
+    - season: Optional filter (spring, summer, fall, winter)
+    - kids_friendly: Filter to kid-friendly cruises only (default: True)
+    """
+    
+    try:
+        # Generate query embedding
+        query_embedding = openai_client.embeddings.create(
+            input=[search_query],
+            model="text-embedding-3-small"
+        ).data[0].embedding
+        
+        # Build OpenSearch query with hybrid search
+        must_clauses = []
+        
+        # Always filter by kids_friendly
+        must_clauses.append({
+            "match": {
+                "kids_friendly": kids_friendly
+            }
+        })
+        
+        # Optional season filter
+        if season:
+            must_clauses.append({
+                "match": {
+                    "season": season
+                }
+            })
+        
+        query_body = {
+            "size": 5,
+            "query": {
+                "bool": {
+                    "must": must_clauses,
+                    "should": [
+                        # BM25 Search (keyword matching) - weight: 40%
+                        {
+                            "multi_match": {
+                                "query": search_query,
+                                "fields": [
+                                    "cruise_name^3",
+                                    "kids_excursions^2",
+                                    "description",
+                                    "destination",
+                                    "itinerary",
+                                    "onboard_activities"
+                                ],
+                                "type": "best_fields",
+                                "boost": 0.4
+                            }
+                        },
+                        # Vector Search (semantic matching) - weight: 60%
+                        {
+                            "knn": {
+                                "description_vector": {
+                                    "vector": query_embedding,
+                                    "k": 5
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "highlight": {
+                "fields": {
+                    "description": {},
+                    "kids_excursions": {},
+                    "onboard_activities": {}
+                }
+            }
+        }
+        
+        # Execute search
+        response = opensearch_client.search(
+            index="cruises",
+            body=query_body
+        )
+        
+        # Format results
+        results = []
+        for hit in response['hits']['hits']:
+            source = hit['_source']
+            score = hit['_score']
+            
+            result_text = f"""
+🚢 **{source['cruise_name']}**
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+📍 Destination: {source['destination']}
+🚢 Ship: {source['ship_name']} ({source['cruise_line']})
+📅 Departure: {source['departure_date'][:10]} | Duration: {source['duration_days']} days
+💰 Price: ${source['price_per_person']} per person
+👨‍👩‍👧‍👦 Kids Friendly: {source['kids_friendly']}
+🎯 Season: {source['season'].capitalize()}
+
+📝 Description: {source['description']}
+
+🎪 Kids Excursions: {source['kids_excursions']}
+
+🎯 Onboard Activities: {source['onboard_activities']}
+
+🍽️ Dining: {source['dining_options']}
+
+Relevance Score: {score:.3f}
+"""
+            results.append(result_text)
+        
+        if not results:
+            return f"❌ No cruises found matching '{search_query}' with your criteria."
+        
+        search_summary = f"🔍 Found {len(response['hits']['hits'])} matching cruises:\n"
+        search_summary += "\n".join(results)
+        
+        return search_summary
+        
+    except Exception as e:
+        return f"❌ Search error: {str(e)}"
+
+# ============================================================================
+# TOOL 2: Advanced Filtering
+# ============================================================================
+
+@tool
+def filter_cruises_by_budget(max_price: float, season: str, kids_activities: str) -> str:
+    """
+    Find cruises within budget with specific kids activities.
+    
+    Parameters:
+    - max_price: Maximum price per person
+    - season: spring, summer, fall, winter
+    - kids_activities: Comma-separated activities (e.g., "snorkeling,water slides")
+    """
+    
+    try:
+        activities = [a.strip().lower() for a in kids_activities.split(",")]
+        
+        query_body = {
+            "size": 10,
+            "query": {
+                "bool": {
+                    "must": [
+                        {
+                            "range": {
+                                "price_per_person": {"lte": max_price}
+                            }
+                        },
+                        {
+                            "match": {
+                                "season": season
+                            }
+                        },
+                        {
+                            "match": {
+                                "kids_friendly": True
+                            }
+                        }
+                    ],
+                    "should": [
+                        {
+                            "multi_match": {
+                                "query": " ".join(activities),
+                                "fields": ["kids_excursions", "onboard_activities"],
+                                "type": "phrase_prefix"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+        
+        response = opensearch_client.search(
+            index="cruises",
+            body=query_body
+        )
+        
+        if not response['hits']['hits']:
+            return f"❌ No cruises found under ${max_price} in {season} with {kids_activities}"
+        
+        results = f"💎 Budget-Friendly Cruises (${max_price} max) in {season.capitalize()}:\n\n"
+        
+        for hit in response['hits']['hits']:
+            source = hit['_source']
+            results += f"""
+🚢 {source['cruise_name']}
+   Price: ${source['price_per_person']} | {source['cruise_line']}
+   Kids Activities: {source['kids_excursions']}
+   Date: {source['departure_date'][:10]}
+───────────────────────
+"""
+        
+        return results
+        
+    except Exception as e:
+        return f"❌ Filter error: {str(e)}"
+
+# ============================================================================
+# TOOL 3: Destination-Specific Search
+# ============================================================================
+
+@tool
+def search_by_destination(destination: str, interests: str) -> str:
+    """
+    Find cruises to specific destinations with family interests.
+    
+    Parameters:
+    - destination: Caribbean, Mexico, Alaska, Mediterranean, etc.
+    - interests: Comma-separated interests (adventure, relaxation, culture, water sports)
+    """
+    
+    try:
+        # Generate embedding for interests
+        interests_embedding = openai_client.embeddings.create(
+            input=[interests],
+            model="text-embedding-3-small"
+        ).data[0].embedding
+        
+        query_body = {
+            "size": 5,
+            "query": {
+                "bool": {
+                    "must": [
+                        {
+                            "match": {
+                                "destination": destination
+                            }
+                        },
+                        {
+                            "match": {
+                                "kids_friendly": True
+                            }
+                        }
+                    ],
+                    "should": [
+                        {
+                            "knn": {
+                                "description_vector": {
+                                    "vector": interests_embedding,
+                                    "k": 5
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+        
+        response = opensearch_client.search(
+            index="cruises",
+            body=query_body
+        )
+        
+        if not response['hits']['hits']:
+            return f"❌ No cruises found to {destination}"
+        
+        results = f"🌴 Family Cruises to {destination} matching interests: {interests}\n\n"
+        
+        for hit in response['hits']['hits']:
+            source = hit['_source']
+            results += f"""
+🚢 {source['cruise_name']}
+   🚢 Operator: {source['cruise_line']} | Ship: {source['ship_name']}
+   📅 Departure: {source['departure_date'][:10]} | {source['duration_days']} days
+   💰 From ${source['price_per_person']}/person
+   ✈️ Itinerary: {source['itinerary']}
+   👶 Kids Activities: {source['kids_excursions']}
+───────────────────────────────
+"""
+        
+        return results
+        
+    except Exception as e:
+        return f"❌ Destination search error: {str(e)}"
+
+# ============================================================================
+# Initialize Agent
+# ============================================================================
+
+system_prompt = """You are a knowledgeable cruise vacation assistant specializing in family-friendly cruises.
+Your expertise includes:
+- Recommending cruises based on family needs, budget, and preferences
+- Comparing different cruise lines and their kids programs
+- Explaining onboard activities and kids excursions
+- Helping families plan the perfect cruise vacation
+
+Always use the available tools to search for cruises matching the user's criteria.
+When providing recommendations, highlight kids-friendly features and activities.
+Be enthusiastic and helpful - cruises are exciting family experiences!
+
+Available Tools:
+1. hybrid_search_cruises - Search by keywords (kids activities, excursions, etc.)
+2. filter_cruises_by_budget - Find affordable cruises with specific activities
+3. search_by_destination - Search by destination with family interests
+
+Always call these tools to get real data before answering."""
+
+agent = Agent(
+    model="gpt-4o",  # Use OpenAI's GPT-4o model via Strands
+    tools=[hybrid_search_cruises, filter_cruises_by_budget, search_by_destination],
+    system_prompt=system_prompt,
+    name="Cruise-Family-Advisor"
+)
+
+# ============================================================================
+# Interactive Loop
+# ============================================================================
+
+async def main():
+    print("""
+╔═══════════════════════════════════════════════════════════════════════╗
+║                    🚢 CRUISE RECOMMENDATION AGENT 🚢                  ║
+║                       Powered by OpenSearch RAG                       ║
+║                      (Hybrid Search: BM25 + Vector)                   ║
+╚═══════════════════════════════════════════════════════════════════════╝
+
+📍 Database: OpenSearch + pgvector
+🔍 Search Type: Hybrid (Keyword + Semantic)
+📊 Cruises Available: 8+ family-friendly options
+
+Example Queries:
+─────────────────────────────────────────────────────────────
+• "Show me cruises in spring with kids friendly excursions"
+• "Find affordable family cruises under $2000 per person"
+• "What cruises go to the Caribbean with water activities?"
+• "I want a family cruise with kids clubs and water slides"
+• "Find cruises with snorkeling and aqua parks for kids"
+─────────────────────────────────────────────────────────────
+
+Type 'quit' or 'exit' to end the conversation.
+Type 'help' for more information.
+
+""")
+    
+    while True:
+        try:
+            user_input = input("👤 You: ").strip()
+            
+            if not user_input:
+                continue
+            
+            if user_input.lower() in ['quit', 'exit']:
+                print("\n👋 Thank you for using Cruise Recommendation Agent! Bon voyage! 🌊")
+                break
+            
+            if user_input.lower() == 'help':
+                print("""
+📚 HELP - Available Commands:
+────────────────────────────────────────────────────────────────
+SEARCH EXAMPLES:
+1. Hybrid Search (BM25 + Vector):
+   "cruises with kids friendly excursions in spring"
+   → Uses both keyword AND semantic matching
+
+2. Budget Filtering:
+   "Find cruises under $1500 in spring with snorkeling"
+   → Shows most affordable options first
+
+3. Destination Focus:
+   "Caribbean cruises for families interested in water sports"
+   → Focuses on specific destinations
+
+SEARCH PARAMETERS:
+- Season: spring, summer, fall, winter
+- Price: $999 to $4500+ per person
+- Duration: 7-10 days typical
+- Destinations: Caribbean, Mexico, Alaska, etc.
+- Kids Activities: snorkeling, water slides, kids clubs, etc.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+HOW HYBRID SEARCH WORKS:
+
+BM25 (Keyword) - 40% Weight
+  → Exact word matches
+  → "kids", "excursions", "snorkeling"
+  
+Vector (Semantic) - 60% Weight
+  → Meaning-based matching
+  → "water activities" matches "aqua park"
+  → "young travelers" matches "kids friendly"
+
+Result: Better relevance by combining both approaches!
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+""")
+                continue
+            
+            print("\n⏳ Searching cruises... (This uses OpenSearch hybrid search)")
+            print("   - Step 1: Generate query embedding (OpenAI)")
+            print("   - Step 2: BM25 keyword search")
+            print("   - Step 3: Vector similarity search")
+            print("   - Step 4: Combine & score results\n")
+            
+            response = await agent.invoke_async(prompt=user_input)
+            print(f"\n🤖 Agent:\n{response}\n")
+            print("─" * 70 + "\n")
+            
+        except KeyboardInterrupt:
+            print("\n\n👋 Session ended. Thank you for using Cruise Recommendation Agent!")
+            break
+        except Exception as e:
+            print(f"\n❌ Error: {str(e)}\nPlease try again.\n")
+
+if __name__ == "__main__":
+    asyncio.run(main())

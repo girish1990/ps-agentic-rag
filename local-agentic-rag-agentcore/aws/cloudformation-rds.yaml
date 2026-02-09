@@ -1,0 +1,228 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFormation Template for Agentic RAG - PostgreSQL with pgvector on RDS'
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    Description: Environment name (dev, staging, prod)
+    
+  DBName:
+    Type: String
+    Default: vectors_db
+    Description: Database name
+    
+  DBUser:
+    Type: String
+    Default: admin
+    NoEcho: true
+    Description: Database admin username
+    
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: Database admin password (min 8 chars, must include uppercase, lowercase, number, special char)
+    MinLength: 8
+    
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    AllowedValues:
+      - db.t3.micro
+      - db.t3.small
+      - db.t3.medium
+      - db.r5.large
+    Description: RDS instance class
+    
+  AllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 1000
+    Description: Allocated storage in GB
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Environment Configuration"
+        Parameters:
+          - EnvironmentName
+      - Label:
+          default: "Database Configuration"
+        Parameters:
+          - DBName
+          - DBUser
+          - DBPassword
+          - DBInstanceClass
+          - AllocatedStorage
+
+Resources:
+  # VPC Security Group for RDS
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for PostgreSQL with pgvector
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: 0.0.0.0/0  # Note: In production, restrict this to specific IPs/security groups
+          Description: PostgreSQL access
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub 'agentic-rag-rds-sg-${EnvironmentName}'
+
+  # RDS PostgreSQL Instance with pgvector
+  RDSDatabase:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: !Sub 'agentic-rag-db-${EnvironmentName}'
+      Engine: postgres
+      EngineVersion: '16.1'
+      DBInstanceClass: !Ref DBInstanceClass
+      AllocatedStorage: !Ref AllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      
+      # Database Configuration
+      DBName: !Ref DBName
+      MasterUsername: !Ref DBUser
+      MasterUserPassword: !Ref DBPassword
+      
+      # Network Configuration
+      PubliclyAccessible: true
+      VPCSecurityGroups:
+        - !Ref RDSSecurityGroup
+      
+      # Backup & Maintenance
+      BackupRetentionPeriod: 7
+      PreferredBackupWindow: '03:00-04:00'
+      PreferredMaintenanceWindow: 'sun:04:00-sun:05:00'
+      
+      # Monitoring
+      EnableCloudwatchLogsExports:
+        - postgresql
+      MonitoringInterval: 60
+      MonitoringRoleArn: !GetAtt RDSMonitoringRole.Arn
+      
+      EnableIAMDatabaseAuthentication: true
+      EnableDeletionProtection: false
+      
+      Tags:
+        - Key: Name
+          Value: !Sub 'agentic-rag-db-${EnvironmentName}'
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # IAM Role for RDS Enhanced Monitoring
+  RDSMonitoringRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: monitoring.rds.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole
+      Tags:
+        - Key: Name
+          Value: !Sub 'agentic-rag-rds-monitoring-role-${EnvironmentName}'
+
+  # AWS Secrets Manager Secret for Database Credentials
+  DBSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub 'agentic-rag/db/${EnvironmentName}'
+      Description: Database credentials for Agentic RAG
+      SecretString: !Sub |
+        {
+          "username": "${DBUser}",
+          "password": "${DBPassword}",
+          "engine": "postgres",
+          "host": "${RDSDatabase.Endpoint.Address}",
+          "port": 5432,
+          "dbname": "${DBName}"
+        }
+      Tags:
+        - Key: Name
+          Value: !Sub 'agentic-rag-db-secret-${EnvironmentName}'
+
+  # Secrets Manager Secret Attachment (for automatic rotation support)
+  SecretTargetAttachment:
+    Type: AWS::SecretsManager::SecretTargetAttachment
+    Properties:
+      SecretId: !Ref DBSecret
+      TargetId: !Ref RDSDatabase
+      TargetType: RDSDBInstance
+
+  # CloudWatch Alarm for Database CPU
+  DBCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'agentic-rag-db-cpu-${EnvironmentName}'
+      AlarmDescription: Alert when RDS CPU exceeds 80%
+      MetricName: CPUUtilization
+      Namespace: AWS/RDS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: !Ref RDSDatabase
+
+  # CloudWatch Alarm for Database Connections
+  DBConnectionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'agentic-rag-db-connections-${EnvironmentName}'
+      AlarmDescription: Alert when database connections exceed 80 (adjust based on max_connections)
+      MetricName: DatabaseConnections
+      Namespace: AWS/RDS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: !Ref RDSDatabase
+
+Outputs:
+  RDSEndpoint:
+    Description: RDS Database Endpoint
+    Value: !GetAtt RDSDatabase.Endpoint.Address
+    Export:
+      Name: !Sub 'agentic-rag-rds-endpoint-${EnvironmentName}'
+
+  RDSPort:
+    Description: RDS Database Port
+    Value: !GetAtt RDSDatabase.Endpoint.Port
+    Export:
+      Name: !Sub 'agentic-rag-rds-port-${EnvironmentName}'
+
+  RDSSecurityGroupId:
+    Description: RDS Security Group ID
+    Value: !Ref RDSSecurityGroup
+    Export:
+      Name: !Sub 'agentic-rag-rds-sg-${EnvironmentName}'
+
+  SecretArn:
+    Description: ARN of the Secrets Manager secret containing DB credentials
+    Value: !Ref DBSecret
+    Export:
+      Name: !Sub 'agentic-rag-db-secret-arn-${EnvironmentName}'
+
+  DatabaseName:
+    Description: Database Name
+    Value: !Ref DBName
+    Export:
+      Name: !Sub 'agentic-rag-db-name-${EnvironmentName}'

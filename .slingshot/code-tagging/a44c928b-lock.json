@@ -1,0 +1,115 @@
+{
+  "cruise-recommendation/ingest.py": {
+    "filename": "ingest.py",
+    "path": "cruise-recommendation/ingest.py",
+    "version": "1.1",
+    "chunks": {
+      "877938": {
+        "user": "Girish Natashankar",
+        "model": "claude-opus-4@20250514",
+        "timestamp": 1768761154,
+        "platform": "VisualStudioCode",
+        "product": "AIPP",
+        "productVersion": "2.1.0",
+        "source": "chat",
+        "type": "pasteCode",
+        "hash": "e8403722",
+        "messageId": "system_af143250-f49b-11f0-adae-63561ef0347b",
+        "codeBlockId": "system_af143250-f49b-11f0-adae-63561ef0347b-Codeblock-2",
+        "isActive": false
+      },
+      "17848a": {
+        "user": "Girish Natashankar",
+        "model": "claude-opus-4@20250514",
+        "timestamp": 1768760725,
+        "platform": "VisualStudioCode",
+        "product": "AIPP",
+        "productVersion": "2.1.0",
+        "source": "chat",
+        "type": "pasteCode",
+        "hash": "8a150187",
+        "messageId": "system_1d35a040-f49a-11f0-adae-63561ef0347b",
+        "codeBlockId": "system_1d35a040-f49a-11f0-adae-63561ef0347b-Codeblock-1",
+        "isActive": false
+      },
+      "4e619f": {
+        "user": "Girish Natashankar",
+        "model": "claude-opus-4@20250514",
+        "timestamp": 1768761090,
+        "platform": "VisualStudioCode",
+        "product": "AIPP",
+        "productVersion": "2.1.0",
+        "source": "chat",
+        "type": "pasteCode",
+        "hash": "4c301ce1",
+        "messageId": "system_af143250-f49b-11f0-adae-63561ef0347b",
+        "codeBlockId": "system_af143250-f49b-11f0-adae-63561ef0347b-Codeblock-1",
+        "isActive": false
+      },
+      "c2e35a": {
+        "user": "Girish Natashankar",
+        "model": "claude-opus-4@20250514",
+        "timestamp": 1768761126,
+        "platform": "VisualStudioCode",
+        "product": "AIPP",
+        "productVersion": "2.1.0",
+        "source": "chat",
+        "type": "applyChanges",
+        "hash": "e5850e21",
+        "messageId": "system_af143250-f49b-11f0-adae-63561ef0347b",
+        "codeBlockId": null,
+        "isActive": true
+      }
+    },
+    "lines": {
+      "0": {
+        "chunkId": "c2e35a",
+        "hash": "d55481c4",
+        "encoded": "import%20os",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      },
+      "1": {
+        "chunkId": "c2e35a",
+        "hash": "6337acc8",
+        "encoded": "import%20psycopg2",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      },
+      "2": {
+        "chunkId": "c2e35a",
+        "hash": "df419cb9",
+        "encoded": "from%20pypdf%20import%20PdfReader",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      },
+      "3": {
+        "chunkId": "c2e35a",
+        "hash": "91913e0b",
+        "encoded": "from%20openai%20import%20OpenAI",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      },
+      "4": {
+        "chunkId": "c2e35a",
+        "hash": "57577e16",
+        "encoded": "from%20dotenv%20import%20load_dotenv",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      },
+      "9": {
+        "chunkId": "c2e35a",
+        "hash": "e28032a5",
+        "encoded": "load_dotenv()",
+        "prevChunkIds": [
+          "c2e35a"
+        ]
+      }
+    }
+  }
+}

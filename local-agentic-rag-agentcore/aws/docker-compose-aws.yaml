@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # Note: This docker-compose is for local testing with AWS RDS
+  # For production, use ECS/Fargate with the CloudFormation template
+  
+  agentic-rag-agent:
+    build:
+      context: ..
+      dockerfile: aws/Dockerfile
+    container_name: agentic-rag-agent
+    environment:
+      # Database configuration - update these with your RDS endpoint
+      DB_HOST: ${DB_HOST:-localhost}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-vectors_db}
+      DB_USER: ${DB_USER:-admin}
+      DB_PASSWORD: ${DB_PASSWORD:-password123}
+      
+      # OpenAI API Key
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      
+      # Agent Configuration
+      AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
+      AGENT_TIMEOUT: ${AGENT_TIMEOUT:-30}
+      
+      # AWS Configuration
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      
+    ports:
+      - "8000:8000"
+      - "8080:8080"
+    
+    volumes:
+      - ./logs:/app/logs
+      - ../arcade-ev-brochure.pdf:/app/arcade-ev-brochure.pdf:ro
+    
+    depends_on:
+      - postgres-check
+    
+    restart: unless-stopped
+    
+    networks:
+      - agentic-rag-network
+    
+    # Resource limits for ECS compatibility
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 1G
+
+  # Simple health check container for local testing
+  postgres-check:
+    image: postgres:16-alpine
+    container_name: postgres-check
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-password123}
+    command: >
+      sh -c "until pg_isready -h ${DB_HOST:-localhost} -p ${DB_PORT:-5432} -U ${DB_USER:-admin}; do sleep 1; done"
+    networks:
+      - agentic-rag-network
+
+networks:
+  agentic-rag-network:
+    driver: bridge
+
+volumes:
+  logs:

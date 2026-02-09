@@ -1,0 +1,8 @@
+strands-agents
+strands-agents-tools
+boto3
+requests
+python-dotenv
+pydantic
+fastapi
+uvicorn

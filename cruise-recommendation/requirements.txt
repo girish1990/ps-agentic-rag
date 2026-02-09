@@ -1,0 +1,9 @@
+strands-agents
+strands-agents-tools
+openai
+opensearch-py
+psycopg2-binary
+pgvector
+pypdf
+python-dotenv
+requests
