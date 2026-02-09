@@ -20,7 +20,7 @@ Complete full-stack application for finding family-friendly cruises using semant
 cd /Users/girnatas0/learning/WS/genAI/ps-agentic-rag/cruise-recommendation
 
 # Set your OpenAI API key
-export OPENAI_API_KEY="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"
+export OPENAI_API_KEY="<add your keys>"
 
 # Start the FastAPI server (port 5001)
 python api_server.py
