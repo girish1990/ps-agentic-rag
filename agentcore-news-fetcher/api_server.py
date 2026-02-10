@@ -47,7 +47,7 @@ async def startup_event():
     """Initialize agent on startup"""
     global agent
     try:
-        model_id = os.getenv("MODEL_ID", "anthropic.claude-3-5-sonnet-20241022")
+        model_id = os.getenv("MODEL_ID", "anthropic.claude-3-sonnet-20240229-v1:0")
         agent = NewsAgent(model_id=model_id)
         logger.info("News Agent initialized successfully")
     except Exception as e:

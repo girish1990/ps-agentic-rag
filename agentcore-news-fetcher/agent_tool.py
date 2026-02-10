@@ -5,12 +5,13 @@ Handles fetching latest news from various sources without authentication
 
 import re
 import json
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlencode
 
 import requests
 from bs4 import BeautifulSoup
-import feedparser
 
 # News API endpoints and tools
 NEWS_SOURCES = {
@@ -24,7 +25,7 @@ NEWS_SOURCES = {
 
 def fetch_news_from_rss(feed_url: str, max_items: int = 5) -> dict:
     """
-    Fetch news from RSS feed
+    Fetch news from RSS feed using standard library XML parsing
     
     Args:
         feed_url: URL to RSS feed
@@ -34,24 +35,58 @@ def fetch_news_from_rss(feed_url: str, max_items: int = 5) -> dict:
         Dictionary with news articles
     """
     try:
-        feed = feedparser.parse(feed_url)
-        articles = []
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        }
         
-        for entry in feed.entries[:max_items]:
+        response = requests.get(feed_url, headers=headers, timeout=10)
+        response.raise_for_status()
+        
+        root = ET.fromstring(response.content)
+        
+        # Handle both RSS and Atom feeds
+        items = []
+        
+        # RSS items
+        for item in root.findall(".//item")[:max_items]:
+            title = item.find("title")
+            link = item.find("link")
+            pub_date = item.find("pubDate")
+            description = item.find("description")
+            
             article = {
-                "title": entry.get("title", "N/A"),
-                "link": entry.get("link", "N/A"),
-                "published": entry.get("published", "N/A"),
-                "summary": entry.get("summary", "N/A")[:200],  # Truncate summary
-                "source": feed.feed.get("title", "Unknown"),
+                "title": title.text if title is not None and title.text else "N/A",
+                "link": link.text if link is not None and link.text else "N/A",
+                "published": pub_date.text if pub_date is not None and pub_date.text else datetime.now().isoformat(),
+                "summary": (description.text[:200] if description is not None and description.text else "N/A"),
+                "source": "RSS Feed",
             }
-            articles.append(article)
+            items.append(article)
+        
+        # Atom entries if no items found
+        if not items:
+            for entry in root.findall("{http://www.w3.org/2005/Atom}entry")[:max_items]:
+                title = entry.find("{http://www.w3.org/2005/Atom}title")
+                link = entry.find("{http://www.w3.org/2005/Atom}link")
+                updated = entry.find("{http://www.w3.org/2005/Atom}updated")
+                summary = entry.find("{http://www.w3.org/2005/Atom}summary")
+                
+                href = link.get("href") if link is not None else "N/A"
+                
+                article = {
+                    "title": title.text if title is not None and title.text else "N/A",
+                    "link": href,
+                    "published": updated.text if updated is not None and updated.text else datetime.now().isoformat(),
+                    "summary": (summary.text[:200] if summary is not None and summary.text else "N/A"),
+                    "source": "RSS Feed",
+                }
+                items.append(article)
         
         return {
             "status": "success",
-            "source": feed.feed.get("title", "RSS Feed"),
-            "articles": articles,
-            "count": len(articles),
+            "source": "RSS Feed",
+            "articles": items,
+            "count": len(items),
         }
     except Exception as e:
         return {
@@ -134,20 +169,24 @@ def fetch_google_news(query: str = "top stories", max_items: int = 10) -> dict:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         }
         
-        # Use feedparser to get Google News feed
-        feed = feedparser.parse(feed_url)
+        response = requests.get(feed_url, headers=headers, timeout=10)
+        response.raise_for_status()
+        
+        root = ET.fromstring(response.content)
         articles = []
         
-        for entry in feed.entries[:max_items]:
-            # Extract source from the HTML-like content
-            source = entry.get("source", {}).get("title", "Google News")
+        for item in root.findall(".//item")[:max_items]:
+            title = item.find("title")
+            link = item.find("link")
+            pub_date = item.find("pubDate")
+            description = item.find("description")
             
             article = {
-                "title": entry.get("title", "N/A"),
-                "link": entry.get("link", "N/A"),
-                "published": entry.get("published", datetime.now().isoformat()),
-                "summary": entry.get("summary", "N/A")[:200],
-                "source": source,
+                "title": title.text if title is not None and title.text else "N/A",
+                "link": link.text if link is not None and link.text else "N/A",
+                "published": pub_date.text if pub_date is not None and pub_date.text else datetime.now().isoformat(),
+                "summary": (description.text[:200] if description is not None and description.text else "N/A"),
+                "source": "Google News",
             }
             articles.append(article)
         

@@ -26,7 +26,7 @@ class NewsAgent:
     News Fetcher Agent powered by AWS Bedrock
     """
 
-    def __init__(self, model_id: str = "anthropic.claude-3-5-sonnet-20241022"):
+    def __init__(self, model_id: str = "anthropic.claude-3-sonnet-20240229-v1:0"):
         """
         Initialize the News Agent
         
@@ -81,13 +81,15 @@ Be concise and organize the information clearly."""
             logger.info(f"Iteration {iteration}")
 
             # Call Bedrock API
+            # Note: anthropic_version must be empty string "" for Bedrock's InvokeModel
+            # with Claude 3 models when using tools. Dates like "2023-06-01" are invalid.
             response = self.bedrock_client.invoke_model(
                 modelId=self.model_id,
                 contentType="application/json",
                 accept="application/json",
                 body=json.dumps(
                     {
-                        "anthropic_version": "bedrock-2023-06-01",
+                        "anthropic_version": "",
                         "max_tokens": 4096,
                         "system": system_prompt,
                         "tools": TOOLS,
@@ -157,36 +159,49 @@ Be concise and organize the information clearly."""
 
 def lambda_handler(event: dict, context: Any) -> dict:
     """
-    AWS Lambda handler for the News Agent
+    AWS Lambda handler for the News Agent (API Gateway PROXY integration)
     
     Args:
-        event: Lambda event
+        event: Lambda event from API Gateway
         context: Lambda context
         
     Returns:
-        Lambda response
+        Lambda response for API Gateway
     """
     try:
-        logger.info(f"Lambda handler invoked with event: {json.dumps(event)}")
+        logger.info(f"Lambda handler invoked")
         
-        user_message = event.get("message") or event.get("body", "")
-        if isinstance(user_message, str):
-            message = user_message
+        # Parse request body (API Gateway PROXY format)
+        body = event.get("body", "")
+        if isinstance(body, str) and body:
+            try:
+                request_body = json.loads(body)
+            except json.JSONDecodeError:
+                request_body = {}
         else:
-            message = json.loads(user_message) if isinstance(user_message, str) else user_message
-            message = message.get("message", "Get me the latest news")
+            request_body = body if isinstance(body, dict) else {}
         
+        # Extract message from request
+        message = request_body.get("message") or event.get("message") or "Get me the latest news"
+        max_iterations = request_body.get("max_iterations", 3)
+        
+        logger.info(f"Processing message: {message[:100]}...")
+        
+        # Run agent
         agent = NewsAgent()
-        result = agent.run(message)
+        result = agent.run(message, max_iterations=max_iterations)
         
+        # Return API Gateway PROXY response
         return {
             "statusCode": 200,
+            "headers": {"Content-Type": "application/json"},
             "body": json.dumps(result),
         }
     except Exception as e:
         logger.error(f"Error in lambda_handler: {str(e)}", exc_info=True)
         return {
             "statusCode": 500,
+            "headers": {"Content-Type": "application/json"},
             "body": json.dumps({"status": "error", "error": str(e)}),
         }
 

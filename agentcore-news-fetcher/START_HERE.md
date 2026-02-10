@@ -23,12 +23,17 @@ This is a **sample project** demonstrating AWS Bedrock integration with tool-use
 
 #### Option A: Direct Python
 ```bash
-# Install dependencies
+# Install dependencies (FAST - no compilation)
+./install.sh
+
+# Or manual install
 pip install -r requirements.txt
 
 # Run the agent
 python agent.py "Get me the latest technology news"
 ```
+
+**⚡ Note:** The `install.sh` script uses pre-built wheels for fast installation (30 seconds vs 10+ minutes of building from source). See [INSTALL_FIX.md](INSTALL_FIX.md) for details.
 
 #### Option B: Podman (M1 Mac)
 ```bash
@@ -161,21 +166,31 @@ export LOG_LEVEL=INFO
 
 ## Troubleshooting
 
-### ❌ "Invalid API Key/Credentials"
-- Check: `cat ~/.aws/credentials`
-- Role should have `bedrock:InvokeModel` permission
+### Installation Issues ⚡
+**Problem:** Installation stuck on building packages
 
-### ❌ "Model not found"
-- Verify Bedrock is available in your region
-- Check model ID matches your AWS account access
+**Solution:** Use the fast install script
+```bash
+./install.sh  # ~30 seconds vs 10+ minutes
+```
 
-### ❌ "Podman command not found"
-- Install: `brew install podman`
-- Start VM: `podman machine start`
+See [INSTALL_FIX.md](INSTALL_FIX.md) for details on what was optimized.
 
-### ❌ "Tool use not working"
-- Check CloudWatch logs: `aws logs tail /aws/lambda/news-fetcher-agent`
-- Verify tools are in system prompt
+### Testing Without AWS Bedrock 🧪
+You can test components without Bedrock access:
+```bash
+# Test all components (fetches real news from Google/HN)
+python test_components.py
+```
+
+Expected output:
+```
+✅ PASS: Imports
+✅ PASS: News Tools (Google/HN)
+✅ PASS: API Server
+✅ PASS: Tool Definitions
+✅ PASS: AWS Credentials
+```
 
 ---
 

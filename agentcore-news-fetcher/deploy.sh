@@ -98,7 +98,7 @@ else
         --zip-file "fileb://lambda_function.zip" \
         --timeout 60 \
         --memory-size 512 \
-        --environment "Variables={AWS_REGION=$AWS_REGION}" \
+        --environment "{\"Variables\":{\"DEPLOY_AWS_REGION\":\"$AWS_REGION\"}}" \
         --region "$AWS_REGION" \
         --no-cli-pager
 fi
