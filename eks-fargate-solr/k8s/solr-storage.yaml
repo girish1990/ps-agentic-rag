@@ -12,7 +12,7 @@ parameters:
   encrypted: "true"
 reclaimPolicy: Retain
 allowVolumeExpansion: true
-volumeBindingMode: WaitForFirstConsumer
+volumeBindingMode: Immediate
 
 ---
 # PersistentVolumeClaim for Solr data
