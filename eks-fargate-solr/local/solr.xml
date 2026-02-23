@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<solr>
+  <!-- SolrCloud configuration with embedded ZooKeeper -->
+  <solrcloud>
+    <str name="host">${host:}</str>
+    <int name="hostPort">${jetty.port:8983}</int>
+    <str name="hostContext">${hostContext:solr}</str>
+    <bool name="genericCoreNames">true</bool>
+  </solrcloud>
+  <shardHandlerFactory name="shardHandlerFactory" class="HttpShardHandlerFactory">
+    <int name="socketTimeout">${socketTimeout:0}</int>
+    <int name="connTimeout">${connTimeout:5000}</int>
+  </shardHandlerFactory>
+</solr>

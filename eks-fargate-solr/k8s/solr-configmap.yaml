@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: solr-config
+  namespace: solr
+data:
+  entrypoint.sh: |
+    #!/bin/bash
+    set -e
+    
+    # Create directories if they don't exist
+    mkdir -p /var/solr/data
+    
+    # Set proper permissions
+    chown -R 8983:8983 /var/solr
+    
+    # Start Solr
+    exec /opt/solr/bin/solr start -f -p 8983 -z localhost:2181
+  
+  solr.xml: |
+    <?xml version="1.0" encoding="UTF-8" ?>
+    <solr>
+      <solrcloud>
+        <str name="host">${host:}</str>
+        <int name="hostPort">${jetty.port:8983}</int>
+        <str name="hostContext">${hostContext:solr}</str>
+        <bool name="genericCoreNames">${genericCoreNames:true}</bool>
+        <int name="zkClientTimeout">${zkClientTimeout:30000}</int>
+        <bool name="distribUpdateSolidToExact">${distribUpdateSolidToExact:false}</bool>
+        <str name="leaderVoteWait">${leaderVoteWait:10000}</str>
+        <str name="distribUpdateConnTimeout">${distribUpdateConnTimeout:45000}</str>
+        <str name="distribUpdateSolidConnTimeout">${distribUpdateSolidConnTimeout:45000}</str>
+      </solrcloud>
+      <shardHandlerFactory name="shardHandlerFactory" class="HttpShardHandlerFactory">
+        <int name="socketTimeout">${socketTimeout:0}</int>
+        <int name="connTimeout">${connTimeout:5000}</int>
+      </shardHandlerFactory>
+    </solr>

@@ -1,0 +1,48 @@
+version: "3.9"
+
+services:
+  solr:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: solr-local
+    ports:
+      - "8983:8983"
+    environment:
+      SOLR_JAVA_MEM: "-Xms512m -Xmx1024m"
+      SOLR_HOME: "/var/solr"
+    volumes:
+      - solr-data:/var/solr/data
+    networks:
+      - solr-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8983/solr/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    # Resource limits for M1 Mac
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2G
+        reservations:
+          cpus: "1"
+          memory: 1.5G
+
+volumes:
+  solr-data:
+    driver: local
+    driver_opts:
+      type: local
+
+networks:
+  solr-network:
+      o: bind
+      device: ${PWD}/data/solr
+
+networks:
+  solr-network:
+    driver: bridge

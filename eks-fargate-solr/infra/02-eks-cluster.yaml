@@ -1,0 +1,188 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "EKS cluster with Fargate for Solr deployment"
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: "eks-solr"
+    Description: Project name for resource naming
+  
+  EKSVersion:
+    Type: String
+    Default: "1.28"
+    Description: EKS Kubernetes version
+
+Resources:
+  # EKS Cluster IAM Role
+  EKSClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-eks-cluster-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: eks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+        - arn:aws:iam::aws:policy/AmazonEKSServicePolicy
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # EKS Cluster
+  EKSCluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: !Sub "${ProjectName}-cluster"
+      Version: !Ref EKSVersion
+      RoleArn: !GetAtt EKSClusterRole.Arn
+      ResourcesVpcConfig:
+        SubnetIds:
+          - !ImportValue 
+            Fn::Sub: "${ProjectName}:PublicSubnet1Id"
+          - !ImportValue 
+            Fn::Sub: "${ProjectName}:PublicSubnet2Id"
+          - !ImportValue 
+            Fn::Sub: "${ProjectName}:PrivateSubnet1Id"
+          - !ImportValue 
+            Fn::Sub: "${ProjectName}:PrivateSubnet2Id"
+        SecurityGroupIds:
+          - !ImportValue 
+            Fn::Sub: "${ProjectName}:ClusterSGId"
+      Logging:
+        ClusterLogging:
+          - LogTypes:
+              - api
+              - audit
+              - authenticator
+              - controllerManager
+              - scheduler
+            Enabled: true
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # Fargate Pod Execution Role
+  FargatePodExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-fargate-pod-execution-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: eks-fargate-pods.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # Fargate Profile for Solr
+  SolrFargateProfile:
+    Type: AWS::EKS::FargateProfile
+    DependsOn: EKSCluster
+    Properties:
+      FargateProfileName: !Sub "${ProjectName}-solr-profile"
+      ClusterName: !Ref EKSCluster
+      PodExecutionRoleArn: !GetAtt FargatePodExecutionRole.Arn
+      Subnets:
+        - !ImportValue 
+          Fn::Sub: "${ProjectName}:PrivateSubnet1Id"
+        - !ImportValue 
+          Fn::Sub: "${ProjectName}:PrivateSubnet2Id"
+      Selectors:
+        - Namespace: solr
+        - Namespace: kube-system
+
+  # Node Role for EC2 (optional, for future node groups)
+  NodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-node-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # IAM Policy for EBS CSI Driver
+  EBSCSIDriverPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${ProjectName}-ebs-csi-driver-policy"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - ec2:CreateVolume
+              - ec2:AttachVolume
+              - ec2:DetachVolume
+              - ec2:DeleteVolume
+              - ec2:DescribeVolumes
+              - ec2:DescribeTags
+              - ec2:DescribeVolumeStatus
+              - ec2:DescribeVolumeAttribute
+              - ec2:CreateTags
+              - ec2:DeleteTags
+            Resource: "*"
+
+  # OIDC Provider for IRSA (IAM Roles for Service Accounts)
+  EKSClusterOIDCProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: !Sub "oidc.eks.${AWS::Region}.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E"
+      ClientIdList:
+        - sts.amazonaws.com
+
+Outputs:
+  ClusterName:
+    Description: EKS Cluster Name
+    Value: !Ref EKSCluster
+    Export:
+      Name: !Sub "${ProjectName}:ClusterName"
+
+  ClusterArn:
+    Description: EKS Cluster ARN
+    Value: !GetAtt EKSCluster.Arn
+    Export:
+      Name: !Sub "${ProjectName}:ClusterArn"
+
+  ClusterEndpoint:
+    Description: EKS Cluster Endpoint
+    Value: !GetAtt EKSCluster.Endpoint
+    Export:
+      Name: !Sub "${ProjectName}:ClusterEndpoint"
+
+  ClusterSecurityGroupId:
+    Description: EKS Cluster Security Group ID
+    Value: !GetAtt EKSCluster.ResourcesVpcConfig.SecurityGroupIds
+    Export:
+      Name: !Sub "${ProjectName}:ClusterSecurityGroupId"
+
+  FargatePodExecutionRoleArn:
+    Description: Fargate Pod Execution Role ARN
+    Value: !GetAtt FargatePodExecutionRole.Arn
+    Export:
+      Name: !Sub "${ProjectName}:FargatePodExecutionRoleArn"
+
+  NodeRoleArn:
+    Description: Node Role ARN
+    Value: !GetAtt NodeRole.Arn
+    Export:
+      Name: !Sub "${ProjectName}:NodeRoleArn"

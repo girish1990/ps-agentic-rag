@@ -1,0 +1,133 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: solr
+  namespace: solr
+  labels:
+    app: solr
+spec:
+  serviceName: solr
+  replicas: 1
+  selector:
+    matchLabels:
+      app: solr
+  template:
+    metadata:
+      labels:
+        app: solr
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 8983
+        fsGroup: 8983
+      
+      initContainers:
+        # Initialize Solr directories on the persistent volume
+        - name: init-solr-fs
+          image: busybox:1.35
+          command: ['sh', '-c', 'mkdir -p /var/solr/data && chown -R 8983:8983 /var/solr']
+          volumeMounts:
+            - name: solr-data
+              mountPath: /var/solr
+      
+      containers:
+      - name: solr
+        image: solr:9.4
+        imagePullPolicy: IfNotPresent
+        
+        ports:
+        - name: solr-port
+          containerPort: 8983
+          protocol: TCP
+        
+        env:
+        - name: SOLR_HOME
+          value: /var/solr
+        - name: SOLR_JAVA_MEM
+          value: "-Xms512m -Xmx1024m"
+        - name: SOLR_MODE
+          value: "standalone"
+        
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+        
+        livenessProbe:
+          httpGet:
+            path: /solr/admin/ping
+            port: 8983
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /solr/admin/ping
+            port: 8983
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 2
+        
+        volumeMounts:
+        - name: solr-data
+          mountPath: /var/solr
+        
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          capabilities:
+            drop:
+              - ALL
+      
+      # Persistent volume for Solr data
+      volumes:
+      - name: solr-data
+        persistentVolumeClaim:
+          claimName: solr-data-pvc
+
+---
+# Service for exposing Solr
+apiVersion: v1
+kind: Service
+metadata:
+  name: solr
+  namespace: solr
+  labels:
+    app: solr
+spec:
+  clusterIP: None
+  selector:
+    app: solr
+  ports:
+  - name: solr-port
+    port: 8983
+    targetPort: 8983
+    protocol: TCP
+  type: ClusterIP
+
+---
+# LoadBalancer Service for external access
+apiVersion: v1
+kind: Service
+metadata:
+  name: solr-lb
+  namespace: solr
+  labels:
+    app: solr
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+spec:
+  type: LoadBalancer
+  selector:
+    app: solr
+  ports:
+  - name: solr-port
+    port: 8983
+    targetPort: 8983
+    protocol: TCP

@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "EBS add-on for EKS cluster"
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: "eks-solr"
+    Description: Project name for resource naming
+
+Resources:
+  # EBS CSI Driver Add-on
+  EBSCSIAddon:
+    Type: AWS::EKS::Addon
+    Properties:
+      ClusterName: !ImportValue
+        Fn::Sub: "${ProjectName}:ClusterName"
+      AddonName: aws-ebs-csi-driver
+      AddonVersion: "1.24.0-eksbuild.1"
+      ServiceAccountRoleArn: !GetAtt EBSCSIDriverServiceAccountRole.Arn
+      ResolveConflicts: OVERWRITE
+
+  # IAM Role for EBS CSI Driver Service Account
+  EBSCSIDriverServiceAccountRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-ebs-csi-driver-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub
+                - "arn:aws:iam::${AWS::AccountId}:oidc-provider/${OIDCProvider}"
+                - OIDCProvider: !Sub "oidc.eks.${AWS::Region}.amazonaws.com/id/${EKSClusterOIDCId}"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                !Sub "oidc.eks.${AWS::Region}.amazonaws.com/id/${EKSClusterOIDCId}:sub": system:serviceaccount:kube-system:ebs-csi-controller-sa
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # Get EKS cluster OIDC ID (note: this is a placeholder - you need to extract this from the cluster)
+  EKSClusterOIDCId:
+    Type: AWS::CloudFormation::WaitConditionHandle
+
+Outputs:
+  EBSCSIAddonArn:
+    Description: EBS CSI Driver Add-on ARN
+    Value: !GetAtt EBSCSIAddon.AddonArn
+    Export:
+      Name: !Sub "${ProjectName}:EBSCSIAddonArn"
+
+  EBSCSIDriverRoleArn:
+    Description: EBS CSI Driver Service Account Role ARN
+    Value: !GetAtt EBSCSIDriverServiceAccountRole.Arn
+    Export:
+      Name: !Sub "${ProjectName}:EBSCSIDriverRoleArn"
